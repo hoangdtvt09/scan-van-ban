@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Scan VB">
+<meta name="theme-color" content="#1f4e79">
+<title>Scan văn bản</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Màn hình 1: danh sách tài liệu -->
+<section id="man-ds" class="man">
+  <header class="thanh">
+    <h1>Scan văn bản</h1>
+    <span id="tt-thu-vien" class="nhan">Đang tải…</span>
+  </header>
+  <main class="noi-dung">
+    <div id="ds-tai-lieu" class="ds"></div>
+    <p id="ds-trong" class="goi-y">Chưa có tài liệu nào. Bấm <b>Chụp</b> hoặc <b>Chọn ảnh</b> để bắt đầu.<br>Mọi xử lý đều chạy ngay trên máy, không gửi ảnh đi đâu.</p>
+  </main>
+  <footer class="day-nut">
+    <button class="nut chinh" data-lay-anh="chup">📷 Chụp</button>
+    <button class="nut" data-lay-anh="chon">🖼️ Chọn ảnh</button>
+  </footer>
+</section>
+
+<!-- Màn hình 2: cắt viền, nắn phẳng, chọn bộ lọc -->
+<section id="man-cat" class="man an">
+  <header class="thanh">
+    <button class="nut nho" id="cat-huy">✕ Huỷ</button>
+    <h1 id="cat-tieu-de">Chỉnh trang</h1>
+    <button class="nut nho chinh" id="cat-xong">Xong ✓</button>
+  </header>
+  <div class="vung-anh">
+    <canvas id="cv-cat"></canvas>
+    <canvas id="cv-xem" class="an"></canvas>
+  </div>
+  <div class="cong-cu">
+    <div class="hang">
+      <button class="nut nho" id="cat-tu-dong">🔍 Tự dò viền</button>
+      <button class="nut nho" id="cat-ca-anh">⬜ Cả ảnh</button>
+      <button class="nut nho" id="cat-xoay">↻ Xoay</button>
+      <button class="nut nho" id="cat-xem">👁 Xem kết quả</button>
+    </div>
+    <div class="hang loc" id="cat-loc">
+      <button class="nut nho" data-loc="goc">Gốc</button>
+      <button class="nut nho" data-loc="mau">Màu rõ</button>
+      <button class="nut nho" data-loc="xam">Xám</button>
+      <button class="nut nho" data-loc="td">Trắng đen</button>
+    </div>
+    <p class="goi-y nho">Kéo 4 góc xanh cho khớp mép giấy.</p>
+  </div>
+</section>
+
+<!-- Màn hình 3: một tài liệu nhiều trang -->
+<section id="man-tl" class="man an">
+  <header class="thanh">
+    <button class="nut nho" id="tl-ve">‹ Danh sách</button>
+    <input id="tl-ten" class="o-ten" aria-label="Tên tài liệu">
+    <button class="nut nho nguy" id="tl-xoa">🗑</button>
+  </header>
+  <main class="noi-dung">
+    <div id="tl-trang" class="luoi"></div>
+    <div class="hang">
+      <button class="nut nho" data-lay-anh="chup">📷 Thêm trang</button>
+      <button class="nut nho" data-lay-anh="chon">🖼️ Thêm từ ảnh</button>
+    </div>
+    <div class="khoi">
+      <div class="hang">
+        <button class="nut chinh" id="tl-ocr">🔤 Nhận dạng chữ</button>
+        <label class="nho"><input type="checkbox" id="tl-ocr-lai"> làm lại cả trang đã có</label>
+      </div>
+      <div id="tl-tien-do" class="tien-do an"><div></div><span></span></div>
+      <textarea id="tl-chu" placeholder="Chữ nhận dạng được sẽ hiện ở đây (sửa được)."></textarea>
+    </div>
+    <div class="hang">
+      <button class="nut" id="tl-pdf">📄 Chia sẻ PDF</button>
+      <button class="nut" id="tl-txt">📝 Chia sẻ TXT</button>
+      <button class="nut" id="tl-chep">📋 Chép chữ</button>
+    </div>
+    <p class="goi-y nho">PDF có lớp chữ ẩn nên tìm kiếm và bôi đen được (sau khi đã nhận dạng chữ).</p>
+  </main>
+</section>
+
+<!-- Ô chọn file ẩn: capture mở thẳng camera sau của iPhone -->
+<input type="file" id="o-chup" accept="image/*" capture="environment" hidden>
+<input type="file" id="o-chon" accept="image/*" multiple hidden>
+
+<div id="cho" class="cho an"><div class="vong"></div><p id="cho-chu">Đang xử lý…</p></div>
+<div id="thong-bao" class="thong-bao an"></div>
+
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="lib/tesseract.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "Scan văn bản",
+  "short_name": "Scan VB",
+  "description": "Quét văn bản, nắn phẳng, nhận dạng chữ tiếng Việt, xuất PDF – chạy offline trên máy",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f4f7",
+  "theme_color": "#1f4e79",
+  "lang": "vi",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
