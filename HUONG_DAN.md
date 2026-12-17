@@ -6,6 +6,7 @@
 - **Chụp** bằng camera ngay trong app: khung xanh tự bám mép giấy theo thời gian thực, giữ yên máy khoảng 1 giây là app **tự chụp** (tắt được bằng ô "Tự chụp"). Chụp liên tiếp nhiều trang rồi bấm **Xong**. Nút **App Camera** dùng camera gốc của iPhone nếu cần ảnh nét hơn.
 - Hoặc **Chọn ảnh** (nhiều ảnh một lúc) từ thư viện.
 - **Tự dò viền giấy** và nắn phẳng ảnh chụp nghiêng. Nếu dò chưa khớp thì kéo 4 góc xanh bằng tay.
+- **Làm sạch mép** (bật sẵn): tự cắt sát mép giấy, bỏ dải nền thừa và phần mép cong ở rìa. Dấu đỏ giáp lai và mực xanh được giữ lại. Tắt bằng ô "Làm sạch mép" ở màn Chỉnh trang nếu cần.
 - Có 4 bộ lọc: **Gốc**, **Màu rõ** (xoá bóng, nền trắng), **Xám**, **Trắng đen** (rõ chữ nhất, hợp để OCR và in).
 - Nút **Xoay** 90°.
 - Gộp **nhiều trang** vào một tài liệu. Đổi được thứ tự, sửa lại góc hoặc xoá từng trang.

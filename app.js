@@ -313,20 +313,86 @@ function xoaBong(kenh) {
   return ra;
 }
 
+// Tự cắt sát mép giấy: bỏ các dải nền tối còn sót ở 4 rìa sau khi nắn phẳng
+// (do góc dò lệch vài điểm ảnh hoặc mép giấy hơi cong). Trả về Mat mới.
+function catMep(phang) {
+  const cv = window.cv;
+  const xam = new cv.Mat(); cv.cvtColor(phang, xam, cv.COLOR_RGBA2GRAY);
+  const W = xam.cols, H = xam.rows, d = xam.data;
+  // Độ sáng của giấy: lấy phân vị 80% vùng giữa ảnh
+  const mau = [];
+  for (let y = Math.floor(H * 0.25); y < H * 0.75; y += 7) for (let x = Math.floor(W * 0.25); x < W * 0.75; x += 7) mau.push(d[y * W + x]);
+  mau.sort((a, b) => a - b);
+  const giay = mau[Math.floor(mau.length * 0.8)] || 255;
+  const nguong = giay * 0.72;              // điểm ảnh tối hơn mức này coi là "nền/tối"
+  // Tỉ lệ điểm tối trên một hàng / một cột
+  const tiHang = (y) => { let n = 0; for (let x = 0; x < W; x += 2) if (d[y * W + x] < nguong) n++; return n / Math.ceil(W / 2); };
+  const tiCot = (x) => { let n = 0; for (let y = 0; y < H; y += 2) if (d[y * W + x] < nguong) n++; return n / Math.ceil(H / 2); };
+  // Đi từ rìa vào trong: còn gặp dải tối (cho phép khe sáng ngắn) thì cắt tiếp, tối đa 8%
+  function quet(n, ti, nguoc) {
+    const gioiHan = Math.floor(n * 0.08), khe = Math.max(3, Math.floor(n * 0.006));
+    let cat = 0, sang = 0;
+    for (let i = 0; i < gioiHan; i++) {
+      const v = ti(nguoc ? n - 1 - i : i);
+      if (v > 0.5) { cat = i + 1; sang = 0; } else if (++sang > khe) break;
+    }
+    return cat ? cat + Math.max(2, Math.floor(n * 0.003)) : 0; // cắt thêm chút cho sạch
+  }
+  const tren = quet(H, tiHang, false), duoi = quet(H, tiHang, true);
+  const trai = quet(W, tiCot, false), phai = quet(W, tiCot, true);
+  xam.delete();
+  const rw = W - trai - phai, rh = H - tren - duoi;
+  if (rw < W * 0.8 || rh < H * 0.8) return phang.clone(); // cắt quá nhiều → bỏ qua cho an toàn
+  return phang.roi(new cv.Rect(trai, tren, rw, rh)).clone();
+}
+
+// Tìm các mảng tối dính vào rìa ảnh (nền sót lại, mép giấy cong, bóng) trong dải 7% quanh viền.
+// Trả về mặt nạ Uint8Array (1 = cần tô trắng). Chữ không chạm rìa nên không bị ảnh hưởng.
+function matNaMep(phang) {
+  const cv = window.cv;
+  const xam = new cv.Mat(); cv.cvtColor(phang, xam, cv.COLOR_RGBA2GRAY);
+  const W = xam.cols, H = xam.rows, d = xam.data;
+  const mau = [];
+  for (let y = Math.floor(H * 0.25); y < H * 0.75; y += 7) for (let x = Math.floor(W * 0.25); x < W * 0.75; x += 7) mau.push(d[y * W + x]);
+  mau.sort((a, b) => a - b);
+  const nguong = (mau[Math.floor(mau.length * 0.8)] || 255) * 0.72;
+  const bx = Math.ceil(W * 0.07), by = Math.ceil(H * 0.07);
+  const trongDai = (x, y) => x < bx || y < by || x >= W - bx || y >= H - by;
+  const mn = new Uint8Array(W * H), hang = new Int32Array(W * H), px = phang.data;
+  // Mực màu rõ (dấu đỏ giáp lai, chữ ký mực xanh) thì giữ lại, không coi là nền
+  const laMuc = (i) => { const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
+    return r - Math.max(g, b) > 50 || b - Math.max(r, g) > 40; };
+  let dau = 0, cuoi = 0;
+  const them = (x, y) => { const i = y * W + x; if (!mn[i] && d[i] < nguong && !laMuc(i)) { mn[i] = 1; hang[cuoi++] = i; } };
+  for (let x = 0; x < W; x++) { them(x, 0); them(x, H - 1); }
+  for (let y = 0; y < H; y++) { them(0, y); them(W - 1, y); }
+  while (dau < cuoi) { // loang (BFS) trong dải viền
+    const i = hang[dau++], x = i % W, y = (i - x) / W;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < W && ny < H && trongDai(nx, ny)) them(nx, ny);
+    }
+  }
+  xam.delete();
+  return cuoi ? mn : null;
+}
+
 // Nắn phẳng theo 4 góc + xoay + áp bộ lọc. Trả về canvas kết quả.
-function xuLyTrang(canvas, goc, xoay, loc) {
+function xuLyTrang(canvas, goc, xoay, loc, catTuDong = true) {
+  // catTuDong: tự cắt dải nền ở rìa + tô trắng mảng tối dính mép
   const cv = window.cv;
   const [tl, tr, br, bl] = goc;
   let w = Math.round(Math.max(khoangCach(tl, tr), khoangCach(bl, br)));
   let h = Math.round(Math.max(khoangCach(tl, bl), khoangCach(tr, br)));
   const tlMax = Math.min(1, KICH_THUOC_TOI_DA / Math.max(w, h));
   w = Math.max(10, Math.round(w * tlMax)); h = Math.max(10, Math.round(h * tlMax));
-  const src = cv.imread(canvas), phang = new cv.Mat();
+  const src = cv.imread(canvas); let phang = new cv.Mat();
   const mSrc = cv.matFromArray(4, 1, cv.CV_32FC2, [tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x, bl.y]);
   const mDst = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, w, 0, w, h, 0, h]);
   const M = cv.getPerspectiveTransform(mSrc, mDst);
   cv.warpPerspective(src, phang, M, new cv.Size(w, h), cv.INTER_LINEAR, cv.BORDER_REPLICATE);
   [src, mSrc, mDst, M].forEach((m) => m.delete());
+  if (catTuDong) { const c = catMep(phang); phang.delete(); phang = c; }
 
   // Xoay theo bội số 90°
   const buoc = ((xoay % 360) + 360) % 360 / 90;
@@ -335,6 +401,7 @@ function xuLyTrang(canvas, goc, xoay, loc) {
     cv.rotate(phang, phang, ma);
   }
 
+  const matNa = catTuDong && loc !== 'goc' ? matNaMep(phang) : null;
   let ra = phang;
   if (loc === 'mau') {
     const rgb = new cv.Mat(); cv.cvtColor(phang, rgb, cv.COLOR_RGBA2RGB);
@@ -351,6 +418,16 @@ function xuLyTrang(canvas, goc, xoay, loc) {
       // Ngưỡng thích nghi: chữ đen rõ, nền trắng, ít ảnh hưởng bởi ánh sáng không đều
       cv.adaptiveThreshold(ra, ra, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY, 31, 15);
     }
+  }
+  if (matNa) { // tô trắng các mảng tối dính rìa
+    const kc = ra.channels(), dl = ra.data;
+    for (let i = 0; i < matNa.length; i++) if (matNa[i]) for (let c = 0; c < kc; c++) dl[i * kc + c] = 255;
+  }
+  if (catTuDong && loc !== 'goc') {
+    // Tô trắng một viền mỏng (0,6%) để rìa bản scan sạch hẳn
+    const m = Math.max(4, Math.round(Math.min(ra.cols, ra.rows) * 0.006));
+    const trang = ra.channels() === 1 ? new cv.Scalar(255) : new cv.Scalar(255, 255, 255, 255);
+    cv.rectangle(ra, new cv.Point(0, 0), new cv.Point(ra.cols - 1, ra.rows - 1), trang, m * 2);
   }
   const out = document.createElement('canvas');
   cv.imshow(out, ra);
@@ -383,6 +460,7 @@ const Cat = {
   },
   capNhatLoc() {
     document.querySelectorAll('#cat-loc [data-loc]').forEach((b) => b.classList.toggle('chon', b.dataset.loc === this.dang.loc));
+    $('#cat-sach').checked = this.dang.sachMep !== false;
   },
   ve() {
     const d = this.dang; if (!d) return;
@@ -444,6 +522,10 @@ const Cat = {
       this.dang.loc = b.dataset.loc; this.capNhatLoc();
       if (!$('#cv-xem').classList.contains('an')) this.xemThu();
     }));
+    $('#cat-sach').onchange = () => {
+      this.dang.sachMep = $('#cat-sach').checked;
+      if (!$('#cv-xem').classList.contains('an')) this.xemThu();
+    };
     $('#cat-xem').onclick = () => {
       if ($('#cv-xem').classList.contains('an')) this.xemThu();
       else { $('#cv-xem').classList.add('an'); this.cv.classList.remove('an'); $('#cat-xem').textContent = '👁 Xem kết quả'; this.ve(); }
@@ -454,7 +536,7 @@ const Cat = {
   async xemThu() {
     cho(true, 'Đang xử lý ảnh…'); await napOpenCV(); await ngu();
     try {
-      const out = xuLyTrang(this.dang.canvas, this.dang.goc, this.dang.xoay, this.dang.loc);
+      const out = xuLyTrang(this.dang.canvas, this.dang.goc, this.dang.xoay, this.dang.loc, this.dang.sachMep !== false);
       const xem = $('#cv-xem'), vung = xem.parentElement;
       const t = Math.min((vung.clientWidth - 16) / out.width, (vung.clientHeight - 16) / out.height);
       xem.width = out.width; xem.height = out.height;
@@ -468,11 +550,11 @@ const Cat = {
     const d = this.dang;
     cho(true, 'Đang lưu trang…'); await napOpenCV(); await ngu();
     try {
-      const out = xuLyTrang(d.canvas, d.goc, d.xoay, d.loc);
+      const out = xuLyTrang(d.canvas, d.goc, d.xoay, d.loc, d.sachMep !== false);
       const anhRa = await canvasSangBlob(out);
       const trang = {
         id: d.trangId || taoId(), goc_anh: d.blob, goc: d.goc, xoay: d.xoay, loc: d.loc,
-        anh: anhRa, rong: out.width, cao: out.height, chu: '', dong: null,
+        sachMep: d.sachMep !== false, anh: anhRa, rong: out.width, cao: out.height, chu: '', dong: null,
       };
       await TaiLieu.datTrang(trang);
     } catch (e) { console.error(e); bao('Lỗi xử lý ảnh: ' + e.message); }
@@ -533,7 +615,7 @@ const TaiLieu = {
     } else if (loai === 'sua') {
       const t = tr[i];
       const canvas = await docAnh(t.goc_anh);
-      Cat.batDau([{ canvas, blob: t.goc_anh, goc: t.goc, xoay: t.xoay, loc: t.loc, trangId: t.id }], () => this.mo(this.hien));
+      Cat.batDau([{ canvas, blob: t.goc_anh, goc: t.goc, xoay: t.xoay, loc: t.loc, sachMep: t.sachMep !== false, trangId: t.id }], () => this.mo(this.hien));
       return;
     } else return;
     await this.luu(); this.ve();
@@ -561,7 +643,7 @@ async function nhanFile(files) {
     for (const f of files) {
       const canvas = await docAnh(f);
       await ngu();
-      const thay = doVien(canvas);
+      const thay = doVien(canvas, 800);
       if (!thay) khongThayVien++;
       const goc = thay || gocCaAnh(canvas.width, canvas.height);
       // Lưu bản thu nhỏ của ảnh gốc để có thể chỉnh lại góc về sau
@@ -688,7 +770,13 @@ const Camera = {
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(v.videoWidth * tl); canvas.height = Math.round(v.videoHeight * tl);
     canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height);
-    const goc = this.goc ? this.goc.map((p) => ({ x: p.x * tl, y: p.y * tl })) : gocCaAnh(canvas.width, canvas.height);
+    let goc = this.goc ? this.goc.map((p) => ({ x: p.x * tl, y: p.y * tl })) : gocCaAnh(canvas.width, canvas.height);
+    // Dò lại trên ảnh vừa chụp ở độ phân giải cao hơn để góc khớp sát mép giấy hơn
+    try {
+      const tinh = doVien(canvas, 800);
+      const lech = tinh && this.goc ? Math.max(...tinh.map((p, i) => khoangCach(p, goc[i]))) : 1e9;
+      if (tinh && (!this.goc || lech < Math.max(canvas.width, canvas.height) * 0.06)) goc = tinh;
+    } catch (e) { console.warn(e); }
     // Hiệu ứng nháy trắng + rung nhẹ (nếu máy hỗ trợ)
     const n = $('#cam-nhay'); n.classList.remove('an'); setTimeout(() => n.classList.add('an'), 120);
     if (navigator.vibrate) navigator.vibrate(30);
