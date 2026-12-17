@@ -50,3 +50,22 @@ textarea { width: 100%; min-height: 180px; font-size: 15px; border: 1px solid #c
 .vong { width: 42px; height: 42px; border: 4px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; animation: quay 1s linear infinite; }
 @keyframes quay { to { transform: rotate(360deg); } }
 .thong-bao { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 80px); transform: translateX(-50%); background: #1b1f24; color: #fff; padding: 10px 16px; border-radius: 20px; z-index: 60; font-size: 14px; max-width: 90%; text-align: center; }
+
+/* Màn hình camera */
+#man-camera { background: #000; }
+.vung-camera { flex: 1; position: relative; overflow: hidden; }
+.vung-camera video, .vung-camera canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cam-goi-y { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 14px); transform: translateX(-50%);
+  background: rgba(0,0,0,.6); color: #fff; padding: 8px 14px; border-radius: 18px; font-size: 14px; white-space: nowrap; max-width: 94%; overflow: hidden; text-overflow: ellipsis; }
+.cam-nhay { position: absolute; inset: 0; background: #fff; opacity: .8; }
+.cam-thanh { background: #000; padding: 8px 14px calc(env(safe-area-inset-bottom) + 12px); color: #fff; }
+.cam-hang { display: flex; align-items: center; justify-content: space-between; margin: 6px 0; }
+.cam-hang > * { flex: 1; }
+.cam-hang > :last-child { text-align: right; flex: 1; }
+.cam-thanh .nut { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.3); color: #fff; flex: 0 0 auto; }
+.cam-thanh .nut.chinh { background: #2f6fb0; border-color: #2f6fb0; }
+.cam-thanh .nut:disabled { opacity: .4; }
+.cam-tu { text-align: center; font-size: 15px; }
+.cam-tu input { width: 18px; height: 18px; vertical-align: -3px; }
+.nut-chup { flex: 0 0 72px !important; width: 72px; height: 72px; border-radius: 50%; border: 5px solid #fff; background: #fff; box-shadow: inset 0 0 0 3px #000; }
+.nut-chup:active { transform: scale(.92); }

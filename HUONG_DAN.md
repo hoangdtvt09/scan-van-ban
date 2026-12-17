@@ -3,7 +3,8 @@
 Đây là một PWA, tức trang web cài được như ứng dụng. Mọi xử lý (nắn phẳng ảnh, nhận dạng chữ, tạo PDF) đều chạy ngay trên iPhone. App không gửi ảnh hay chữ lên máy chủ nào. Sau lần mở đầu tiên (app tải khoảng 27 MB), app chạy được cả khi không có mạng.
 
 ## Chức năng
-- **Chụp** bằng camera sau, hoặc **Chọn ảnh** (nhiều ảnh một lúc) từ thư viện.
+- **Chụp** bằng camera ngay trong app: khung xanh tự bám mép giấy theo thời gian thực, giữ yên máy khoảng 1 giây là app **tự chụp** (tắt được bằng ô "Tự chụp"). Chụp liên tiếp nhiều trang rồi bấm **Xong**. Nút **App Camera** dùng camera gốc của iPhone nếu cần ảnh nét hơn.
+- Hoặc **Chọn ảnh** (nhiều ảnh một lúc) từ thư viện.
 - **Tự dò viền giấy** và nắn phẳng ảnh chụp nghiêng. Nếu dò chưa khớp thì kéo 4 góc xanh bằng tay.
 - Có 4 bộ lọc: **Gốc**, **Màu rõ** (xoá bóng, nền trắng), **Xám**, **Trắng đen** (rõ chữ nhất, hợp để OCR và in).
 - Nút **Xoay** 90°.
@@ -23,7 +24,7 @@ Safari chỉ cho chạy offline khi trang mở bằng **https**. Chọn một tr
 
 ### b) GitHub Pages
 1. Tạo một repo **public** mới, ví dụ `scan-van-ban`. GitHub Pages miễn phí chỉ dùng được cho repo public. App không chứa dữ liệu cá nhân nên để public cũng không sao.
-2. Bấm **Add file → Upload files** rồi kéo toàn bộ nội dung thư mục `scan-van-ban` vào, sau đó Commit.
+2. Repo mới còn trống thì trên trang **Quick setup**, bấm dòng chữ **uploading an existing file**. Repo đã có file thì dùng nút **Add file → Upload files** cạnh nút xanh **Code**. Mở thư mục `scan-van-ban`, bấm Ctrl+A rồi kéo thả vào (nên dùng Chrome hoặc Edge để giữ thư mục con), sau đó bấm **Commit changes**.
 3. Vào **Settings → Pages**, phần Source chọn `Deploy from a branch`, nhánh `main`, thư mục `/ (root)`, rồi Save.
 4. Khoảng 1–2 phút sau, app có ở địa chỉ `https://<tên-github>.github.io/scan-van-ban/`.
 

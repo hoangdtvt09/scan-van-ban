@@ -113,56 +113,189 @@ function gocCaAnh(w, h) {
   return [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
 }
 
-// Tự dò viền tờ giấy: trả về 4 góc (toạ độ ảnh gốc) hoặc null
-function doVien(canvas) {
+// Tự dò viền tờ giấy: thử nhiều cách tách giấy khỏi nền, chấm điểm từng tứ giác tìm được
+// rồi chọn tứ giác tốt nhất. Trả về 4 góc (toạ độ ảnh gốc) hoặc null.
+function doVien(canvas, canh = 500) {
   const cv = window.cv;
-  const tl = 700 / Math.max(canvas.width, canvas.height);
-  const src = cv.imread(canvas), nho = new cv.Mat(), xam = new cv.Mat(), bien = new cv.Mat();
-  const contours = new cv.MatVector(), hier = new cv.Mat();
-  const k = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(5, 5));
-  let ketQua = null;
-  try {
-    cv.resize(src, nho, new cv.Size(0, 0), tl, tl, cv.INTER_AREA);
-    cv.cvtColor(nho, xam, cv.COLOR_RGBA2GRAY);
-    cv.GaussianBlur(xam, xam, new cv.Size(5, 5), 0);
-    // Đóng hình thái học để xoá chữ bên trong tờ giấy, chỉ giữ mép giấy
-    cv.morphologyEx(xam, xam, cv.MORPH_CLOSE, k, new cv.Point(-1, -1), 3);
-    cv.Canny(xam, bien, 30, 120);
-    cv.dilate(bien, bien, k);
-    cv.findContours(bien, contours, hier, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
-    const dienTichAnh = nho.rows * nho.cols;
-    let tot = 0;
-    for (let i = 0; i < contours.size(); i++) {
-      const c = contours.get(i);
-      const dt = cv.contourArea(c);
-      if (dt > dienTichAnh * 0.15 && dt > tot) {
-        const xap = new cv.Mat();
-        cv.approxPolyDP(c, xap, 0.02 * cv.arcLength(c, true), true);
-        if (xap.rows === 4 && cv.isContourConvex(xap)) {
-          tot = dt;
-          ketQua = [];
-          for (let j = 0; j < 4; j++) ketQua.push({ x: xap.data32S[j * 2] / tl, y: xap.data32S[j * 2 + 1] / tl });
-        } else if (!ketQua || dt > tot * 1.5) {
-          // Không ra tứ giác rõ: dùng hình chữ nhật xoay bao quanh làm phương án dự phòng
-          const r = cv.minAreaRect(c);
-          const pts = cv.RotatedRect.points(r);
-          if (dt > dienTichAnh * 0.25 && !ketQua) {
-            ketQua = pts.map((p) => ({ x: p.x / tl, y: p.y / tl }));
+  const tl = canh / Math.max(canvas.width, canvas.height);
+  const src = cv.imread(canvas), nho = new cv.Mat();
+  cv.resize(src, nho, new cv.Size(0, 0), tl, tl, cv.INTER_AREA);
+  src.delete();
+  const W = nho.cols, H = nho.rows, dtAnh = W * H;
+  const rac = [nho];                       // các Mat cần giải phóng
+  const moi = () => { const m = new cv.Mat(); rac.push(m); return m; };
+  const k3 = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3)); rac.push(k3);
+  const k9 = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(9, 9)); rac.push(k9);
+  let tot = null, diemTot = 0;
+
+  // Bản đồ biên chung (để kiểm tra 4 cạnh tứ giác có nằm trên mép thật hay không)
+  let banDoBien = null;
+  function doBamBien(q) {
+    let co = 0, tong = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = q[i], b = q[(i + 1) % 4];
+      for (let t = 0.03; t < 0.97; t += 0.02) {
+        const x = Math.round(a.x + (b.x - a.x) * t), y = Math.round(a.y + (b.y - a.y) * t);
+        tong++;
+        if (x <= 2 || y <= 2 || x >= W - 3 || y >= H - 3) { co += 0.5; continue; } // giấy bị khung ảnh cắt
+        if (banDoBien.ucharPtr(y, x)[0]) co++;
+      }
+    }
+    return co / tong;
+  }
+  // Độ nhất quán hai bên mép: bên trong giấy luôn sáng hơn (hoặc luôn tối hơn) bên ngoài.
+  // Loại các tứ giác "ăn theo" hoa văn nền (ô vuông khăn bàn, vân gỗ) – hai bên lúc sáng lúc tối.
+  let anhXam = null;
+  function nhatQuan(q) {
+    const tam = { x: q.reduce((s, p) => s + p.x, 0) / 4, y: q.reduce((s, p) => s + p.y, 0) / 4 };
+    let sang = 0, toi = 0, tong = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = q[i], b = q[(i + 1) % 4];
+      let nx = -(b.y - a.y), ny = b.x - a.x; const d = Math.hypot(nx, ny) || 1; nx /= d; ny /= d;
+      if ((tam.x - a.x) * nx + (tam.y - a.y) * ny < 0) { nx = -nx; ny = -ny; } // pháp tuyến hướng vào trong
+      for (let t = 0.05; t < 0.95; t += 0.03) {
+        const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+        const xi = Math.round(x + nx * 5), yi = Math.round(y + ny * 5), xo = Math.round(x - nx * 5), yo = Math.round(y - ny * 5);
+        if (xo < 0 || yo < 0 || xo >= W || yo >= H || xi < 0 || yi < 0 || xi >= W || yi >= H) continue;
+        const ch = anhXam.ucharPtr(yi, xi)[0] - anhXam.ucharPtr(yo, xo)[0];
+        tong++; if (ch > 6) sang++; else if (ch < -6) toi++;
+      }
+    }
+    return tong < 10 ? 0.7 : Math.max(sang, toi) / tong;
+  }
+  // Chấm điểm một tứ giác: nằm trên mép thật, to, gần chữ nhật (góc 50°–130°)
+  function chamDiem(pts, dtVung) {
+    const q = sapGoc(pts);
+    if (new Set(q.map((p) => p.x + ',' + p.y)).size < 4) return;
+    const dt = Math.abs(q.reduce((s, p, i) => { const n = q[(i + 1) % 4]; return s + p.x * n.y - n.x * p.y; }, 0)) / 2;
+    const tiLe = dt / dtAnh;
+    if (tiLe < 0.12 || tiLe > 0.985) return;
+    for (let i = 0; i < 4; i++) {
+      const a = q[(i + 3) % 4], b = q[i], c = q[(i + 1) % 4];
+      const v1 = { x: a.x - b.x, y: a.y - b.y }, v2 = { x: c.x - b.x, y: c.y - b.y };
+      const goc = Math.acos((v1.x * v2.x + v1.y * v2.y) / (Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y) + 1e-9)) * 180 / Math.PI;
+      if (goc < 50 || goc > 130) return;
+    }
+    const bam = doBamBien(q);
+    if (bam < 0.6) return;
+    const nq = nhatQuan(q);
+    if (nq < 0.6) return;
+    const dac = Math.min(1, dtVung / dt);
+    const diem = Math.pow(bam, 3) * Math.pow(nq, 2) * Math.sqrt(tiLe) * (0.5 + 0.5 * dac);
+    if (diem > diemTot) { diemTot = diem; tot = q; }
+  }
+  // Tìm các đường bao lớn trong ảnh nhị phân, xấp xỉ thành tứ giác
+  function timTuGiac(nhiPhan, cheDo) {
+    const ct = new cv.MatVector(), hi = new cv.Mat();
+    cv.findContours(nhiPhan, ct, hi, cheDo, cv.CHAIN_APPROX_SIMPLE);
+    for (let i = 0; i < ct.size(); i++) {
+      const c = ct.get(i), dt = cv.contourArea(c);
+      if (dt > dtAnh * 0.1) {
+        const bao = new cv.Mat(); cv.convexHull(c, bao, false, true);
+        const chuVi = cv.arcLength(bao, true);
+        let coTuGiac = false;
+        for (const e of [0.015, 0.025, 0.04, 0.06]) {
+          const xap = new cv.Mat(); cv.approxPolyDP(bao, xap, e * chuVi, true);
+          if (xap.rows === 4) {
+            const p = []; for (let j = 0; j < 4; j++) p.push({ x: xap.data32S[j * 2], y: xap.data32S[j * 2 + 1] });
+            chamDiem(p, dt); coTuGiac = true;
           }
+          xap.delete(); if (coTuGiac) break;
         }
-        xap.delete();
+        if (!coTuGiac) { // dự phòng: hình chữ nhật xoay nhỏ nhất bao quanh
+          const r = cv.minAreaRect(bao);
+          chamDiem(cv.RotatedRect.points(r).map((p) => ({ x: p.x, y: p.y })), dt * 0.85);
+        }
+        bao.delete();
       }
       c.delete();
     }
-  } finally {
-    [src, nho, xam, bien, contours, hier, k].forEach((m) => m.delete());
+    ct.delete(); hi.delete();
   }
-  if (!ketQua) return null;
-  // Giới hạn góc trong khung ảnh
-  ketQua = ketQua.map((p) => ({
-    x: Math.max(0, Math.min(canvas.width, p.x)), y: Math.max(0, Math.min(canvas.height, p.y)),
+
+  function timTuHough() {
+    const ls = new cv.Mat();
+    cv.HoughLinesP(banDoBien, ls, 1, Math.PI / 180, 50, Math.min(W, H) * 0.2, 20);
+    const ds = [];
+    for (let i = 0; i < ls.rows; i++) {
+      const [x1, y1, x2, y2] = ls.data32S.slice(i * 4, i * 4 + 4);
+      const goc = ((Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI) + 180) % 180;
+      const nx = -(y2 - y1), ny = x2 - x1, d = Math.hypot(nx, ny);
+      ds.push({ x1, y1, x2, y2, goc, dai: d, r: (nx * x1 + ny * y1) / d });
+    }
+    ls.delete();
+    ds.sort((a, b) => b.dai - a.dai);
+    // Gộp các đoạn gần trùng nhau, chia 2 nhóm: gần ngang và gần dọc
+    const ngang = [], doc = [];
+    for (const l of ds) {
+      const nhom = (l.goc < 45 || l.goc > 135) ? ngang : doc;
+      if (nhom.length >= 14) continue;
+      if (nhom.some((m) => Math.abs(m.r - l.r) < 10 && Math.min(Math.abs(m.goc - l.goc), 180 - Math.abs(m.goc - l.goc)) < 8)) continue;
+      nhom.push(l);
+    }
+    const giao = (a, b) => {
+      const d = (a.x1 - a.x2) * (b.y1 - b.y2) - (a.y1 - a.y2) * (b.x1 - b.x2);
+      if (Math.abs(d) < 1e-6) return null;
+      const u = a.x1 * a.y2 - a.y1 * a.x2, v = b.x1 * b.y2 - b.y1 * b.x2;
+      const p = { x: (u * (b.x1 - b.x2) - (a.x1 - a.x2) * v) / d, y: (u * (b.y1 - b.y2) - (a.y1 - a.y2) * v) / d };
+      return (p.x < -W * 0.05 || p.y < -H * 0.05 || p.x > W * 1.05 || p.y > H * 1.05) ? null : p;
+    };
+    for (let i = 0; i < ngang.length; i++) for (let j = i + 1; j < ngang.length; j++)
+      for (let m = 0; m < doc.length; m++) for (let n = m + 1; n < doc.length; n++) {
+        const p = [giao(ngang[i], doc[m]), giao(ngang[i], doc[n]), giao(ngang[j], doc[n]), giao(ngang[j], doc[m])];
+        if (p.every(Boolean)) chamDiem(p.map((q) => ({ x: Math.max(0, Math.min(W - 1, q.x)), y: Math.max(0, Math.min(H - 1, q.y)) })), 0);
+      }
+  }
+
+  try {
+    // Các kênh ảnh: độ sáng (giấy trắng) và độ bão hoà màu (giấy ít màu, nền có màu)
+    const xam = moi(); cv.cvtColor(nho, xam, cv.COLOR_RGBA2GRAY);
+    const rgb = moi(); cv.cvtColor(nho, rgb, cv.COLOR_RGBA2RGB);
+    const hsv = moi(); cv.cvtColor(rgb, hsv, cv.COLOR_RGB2HSV);
+    const kenh = new cv.MatVector(); cv.split(hsv, kenh);
+    const bh = moi(); kenh.get(1).copyTo(bh); kenh.delete();
+    // Bản đồ biên chung = Canny trên ảnh xám ∪ Canny trên độ bão hoà (đã xoá chữ)
+    anhXam = moi(); cv.morphologyEx(xam, anhXam, cv.MORPH_CLOSE, k9); cv.GaussianBlur(anhXam, anhXam, new cv.Size(5, 5), 0);
+    banDoBien = moi();
+    {
+      const t1 = moi(), t2 = moi(), t3 = moi();
+      cv.morphologyEx(xam, t1, cv.MORPH_CLOSE, k9); cv.GaussianBlur(t1, t1, new cv.Size(5, 5), 0);
+      cv.Canny(t1, t2, 12, 40);
+      cv.morphologyEx(bh, t1, cv.MORPH_CLOSE, k9); cv.GaussianBlur(t1, t1, new cv.Size(5, 5), 0);
+      cv.Canny(t1, t3, 12, 40);
+      cv.bitwise_or(t2, t3, banDoBien);
+      cv.dilate(banDoBien, banDoBien, k3, new cv.Point(-1, -1), 2);
+    }
+    for (const goc of [xam, bh]) {
+      const mo = moi(); cv.GaussianBlur(goc, mo, new cv.Size(5, 5), 0);
+      // Xoá chữ trong giấy để chỉ còn mép giấy
+      const dong = moi(); cv.morphologyEx(mo, dong, cv.MORPH_CLOSE, k9);
+      // Cách 1: biên Canny với ngưỡng tự động theo trung vị độ sáng
+      const tb = cv.mean(dong)[0];
+      for (const [a, b] of [[0.4 * tb, 1.0 * tb], [8, 25], [15, 50], [40, 120]]) {
+        const bien = moi(); cv.Canny(dong, bien, a, b);
+        cv.dilate(bien, bien, k3, new cv.Point(-1, -1), 2);
+        // Vẽ khung viền ảnh để mép giấy chạm khung vẫn khép kín
+        cv.rectangle(bien, new cv.Point(0, 0), new cv.Point(W - 1, H - 1), new cv.Scalar(255), 2);
+        timTuGiac(bien, cv.RETR_LIST);
+      }
+      // Cách 2: tách ngưỡng Otsu (giấy sáng/nền tối và ngược lại)
+      for (const dao of [false, true]) {
+        const np = moi();
+        cv.threshold(dong, np, 0, 255, (dao ? cv.THRESH_BINARY_INV : cv.THRESH_BINARY) + cv.THRESH_OTSU);
+        cv.morphologyEx(np, np, cv.MORPH_OPEN, k9);
+        timTuGiac(np, cv.RETR_EXTERNAL);
+      }
+    }
+    // Cách 3: ghép tứ giác từ các đoạn thẳng dài (Hough) – dùng khi mép giấy bị bóng/hoa văn cắt đứt
+    timTuHough();
+  } finally {
+    rac.forEach((m) => m.delete());
+  }
+  if (!tot) return null;
+  return tot.map((p) => ({
+    x: Math.max(0, Math.min(canvas.width, p.x / tl)), y: Math.max(0, Math.min(canvas.height, p.y / tl)),
   }));
-  return sapGoc(ketQua);
 }
 
 // Ước lượng nền giấy (bóng đổ) rồi chia để làm nền trắng đều
@@ -408,30 +541,196 @@ const TaiLieu = {
 };
 
 /* ---------------- Lấy ảnh từ camera / thư viện ---------------- */
+let nguonTL = false; // true: đang thêm trang vào tài liệu đang mở; false: tạo tài liệu mới
+
+// Đưa danh sách ảnh sang màn hình chỉnh góc, xong thì mở tài liệu
+function moCat(ds) {
+  if (!nguonTL) TaiLieu.hien = null; // từ màn danh sách → tạo tài liệu mới
+  Cat.batDau(ds, () => {
+    if (TaiLieu.hien && TaiLieu.hien.trang.length) TaiLieu.mo(TaiLieu.hien);
+    else { hienMan('man-ds'); veDanhSach(); }
+  });
+}
+
 async function nhanFile(files) {
   const ds = [];
+  let khongThayVien = 0;
   cho(true, 'Đang đọc ảnh…');
   try {
     await napOpenCV();
     for (const f of files) {
       const canvas = await docAnh(f);
       await ngu();
-      const goc = doVien(canvas) || gocCaAnh(canvas.width, canvas.height);
+      const thay = doVien(canvas);
+      if (!thay) khongThayVien++;
+      const goc = thay || gocCaAnh(canvas.width, canvas.height);
       // Lưu bản thu nhỏ của ảnh gốc để có thể chỉnh lại góc về sau
       const blob = await canvasSangBlob(canvas, 'image/jpeg', 0.9);
       ds.push({ canvas, blob, goc, xoay: 0, loc: 'mau' });
     }
   } catch (e) { console.error(e); bao('Không đọc được ảnh: ' + e.message); }
   cho(false);
-  if (!ds.length) return;
-  const dangTrongTL = !$('#man-tl').classList.contains('an');
-  if (!dangTrongTL) TaiLieu.hien = null; // từ màn danh sách → tạo tài liệu mới
-  Cat.batDau(ds, (huy) => {
-    if (TaiLieu.hien && TaiLieu.hien.trang.length) TaiLieu.mo(TaiLieu.hien);
-    else { hienMan('man-ds'); veDanhSach(); }
-  });
+  Camera.dung();
+  if (!ds.length) { if (!$('#man-camera').classList.contains('an')) Camera.dong(); return; }
+  if (khongThayVien) bao(`Không tự dò được viền ở ${khongThayVien} ảnh – hãy kéo 4 góc xanh bằng tay`, 4000);
+  moCat(ds);
 }
+
+/* ---------------- Camera trực tiếp: khung viền bám mép giấy, tự chụp ---------------- */
+const Camera = {
+  luong: null,        // MediaStream đang mở
+  chay: false,        // vòng lặp dò viền đang chạy
+  anh: [],            // các trang đã chụp trong lượt này
+  goc: null,          // 4 góc đang hiển thị (toạ độ khung hình video)
+  truoc: null,        // 4 góc lần dò trước (để đo độ ổn định)
+  onDinh: 0,          // số lần dò liên tiếp mà khung gần như đứng yên
+  mat: 0,             // số lần dò liên tiếp không thấy giấy
+  lanChup: 0,         // thời điểm chụp gần nhất
+  nho: document.createElement('canvas'),
+  video: $('#cam-video'),
+  phu: $('#cam-phu'),
+
+  hoTro() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext);
+  },
+  async mo() {
+    this.anh = []; this.goc = null; this.truoc = null; this.onDinh = 0; this.mat = 0;
+    this.capNhatNut();
+    hienMan('man-camera');
+    this.goiY('Đang mở camera…');
+    try {
+      await this.batLuong();
+      await napOpenCV();
+      this.goiY('Đưa tờ giấy vào khung hình');
+      this.chay = true; this.vongLap();
+    } catch (e) {
+      console.error(e);
+      this.goiY('Không mở được camera. Hãy cho phép quyền camera, hoặc bấm “App Camera”.');
+    }
+  },
+  async batLuong() {
+    if (this.luong && this.luong.getVideoTracks().some((t) => t.readyState === 'live')) return;
+    this.luong = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
+    });
+    this.video.srcObject = this.luong;
+    await this.video.play();
+  },
+  // Tắt camera (giữ nguyên màn hình)
+  dung() {
+    this.chay = false;
+    if (this.luong) { this.luong.getTracks().forEach((t) => t.stop()); this.luong = null; }
+    this.video.srcObject = null;
+  },
+  // Đóng màn hình camera, quay về màn trước
+  dong() {
+    this.dung();
+    if (nguonTL && TaiLieu.hien) TaiLieu.mo(TaiLieu.hien); else { hienMan('man-ds'); veDanhSach(); }
+  },
+  giuGoiY: 0,
+  goiY(chu) { if (Date.now() > this.giuGoiY) $('#cam-goi-y').textContent = chu; },
+  capNhatNut() {
+    $('#cam-xong').textContent = `Xong (${this.anh.length})`;
+    $('#cam-xong').disabled = !this.anh.length;
+  },
+  // Vị trí khung video thật trong phần tử <video> (object-fit: contain)
+  khungVideo() {
+    const v = this.video, ew = v.clientWidth, eh = v.clientHeight;
+    const k = Math.min(ew / v.videoWidth, eh / v.videoHeight);
+    return { k, x: (ew - v.videoWidth * k) / 2, y: (eh - v.videoHeight * k) / 2, ew, eh };
+  },
+  vongLap() {
+    if (!this.chay) return;
+    const v = this.video;
+    if (v.readyState >= 2 && v.videoWidth) {
+      // Thu nhỏ khung hình xuống ~360px rồi dò viền cho nhanh
+      const tl = 360 / Math.max(v.videoWidth, v.videoHeight);
+      this.nho.width = Math.round(v.videoWidth * tl); this.nho.height = Math.round(v.videoHeight * tl);
+      this.nho.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, this.nho.width, this.nho.height);
+      let g = null;
+      try { g = doVien(this.nho, 360); } catch (e) { console.warn(e); }
+      if (g) {
+        g = g.map((p) => ({ x: p.x / tl, y: p.y / tl }));
+        this.mat = 0;
+        // Làm mượt để khung không giật
+        this.goc = this.goc ? this.goc.map((p, i) => ({ x: p.x * 0.4 + g[i].x * 0.6, y: p.y * 0.4 + g[i].y * 0.6 })) : g;
+        const dich = this.truoc ? Math.max(...g.map((p, i) => khoangCach(p, this.truoc[i]))) : 1e9;
+        this.onDinh = dich < Math.max(v.videoWidth, v.videoHeight) * 0.02 ? this.onDinh + 1 : 0;
+        this.truoc = g;
+      } else if (++this.mat > 3) { this.goc = null; this.truoc = null; this.onDinh = 0; }
+      this.ve();
+      const tuChup = $('#cam-tu-chup').checked;
+      if (this.goc && tuChup && this.onDinh >= 6 && Date.now() - this.lanChup > 2500) { this.chup(); }
+      else if (this.goc) this.goiY(tuChup ? (this.onDinh >= 2 ? 'Giữ yên… sắp tự chụp' : 'Đã thấy giấy – giữ yên máy') : 'Đã thấy giấy – bấm nút chụp');
+      else this.goiY('Đưa tờ giấy vào khung hình (nền tối giúp dò tốt hơn)');
+    }
+    setTimeout(() => requestAnimationFrame(() => this.vongLap()), 60);
+  },
+  ve() {
+    const c = this.phu, kv = this.khungVideo(), dpr = window.devicePixelRatio || 1;
+    c.width = kv.ew * dpr; c.height = kv.eh * dpr;
+    c.style.width = kv.ew + 'px'; c.style.height = kv.eh + 'px';
+    const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, kv.ew, kv.eh);
+    if (!this.goc) return;
+    const p = this.goc.map((q) => ({ x: kv.x + q.x * kv.k, y: kv.y + q.y * kv.k }));
+    const sapChup = $('#cam-tu-chup').checked && this.onDinh >= 2;
+    g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.closePath();
+    g.fillStyle = sapChup ? 'rgba(46,204,113,.35)' : 'rgba(46,204,113,.18)'; g.fill();
+    g.lineWidth = 3; g.strokeStyle = '#2ecc71'; g.stroke();
+    p.forEach((q) => { g.beginPath(); g.arc(q.x, q.y, 7, 0, Math.PI * 2); g.fillStyle = '#2ecc71'; g.fill(); });
+  },
+  // Chụp khung hình hiện tại với độ phân giải đầy đủ của camera
+  async chup() {
+    const v = this.video; if (!v.videoWidth) return;
+    this.lanChup = Date.now(); this.onDinh = 0;
+    const tl = Math.min(1, KICH_THUOC_TOI_DA / Math.max(v.videoWidth, v.videoHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(v.videoWidth * tl); canvas.height = Math.round(v.videoHeight * tl);
+    canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height);
+    const goc = this.goc ? this.goc.map((p) => ({ x: p.x * tl, y: p.y * tl })) : gocCaAnh(canvas.width, canvas.height);
+    // Hiệu ứng nháy trắng + rung nhẹ (nếu máy hỗ trợ)
+    const n = $('#cam-nhay'); n.classList.remove('an'); setTimeout(() => n.classList.add('an'), 120);
+    if (navigator.vibrate) navigator.vibrate(30);
+    this.anh.push({ canvas, goc });
+    this.capNhatNut();
+    this.giuGoiY = Date.now() + 1500;
+    $('#cam-goi-y').textContent = `✓ Đã chụp trang ${this.anh.length}`;
+  },
+  async xong() {
+    if (!this.anh.length) return;
+    this.dung();
+    cho(true, 'Đang chuẩn bị trang…');
+    const ds = [];
+    for (const a of this.anh) {
+      ds.push({ canvas: a.canvas, blob: await canvasSangBlob(a.canvas, 'image/jpeg', 0.9), goc: a.goc, xoay: 0, loc: 'mau' });
+    }
+    this.anh = [];
+    cho(false);
+    moCat(ds);
+  },
+  ganSuKien() {
+    $('#cam-chup').onclick = () => this.chup();
+    $('#cam-xong').onclick = () => this.xong();
+    $('#cam-dong').onclick = () => {
+      if (this.anh.length && !confirm(`Bỏ ${this.anh.length} trang vừa chụp?`)) return;
+      this.anh = []; this.dong();
+    };
+    // Dự phòng: dùng app Camera của iPhone (ảnh nét hơn, nhưng không có khung dò trực tiếp)
+    $('#cam-app').onclick = () => { this.dung(); const o = $('#o-chup'); o.value = ''; o.click(); };
+    // iOS tắt camera khi app chạy nền → bật lại khi quay về
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && !$('#man-camera').classList.contains('an') && !this.luong) {
+        this.batLuong().then(() => { this.chay = true; this.vongLap(); }).catch(() => {});
+      }
+    });
+    window.addEventListener('resize', () => this.goc && this.ve());
+  },
+};
+
 document.querySelectorAll('[data-lay-anh]').forEach((b) => (b.onclick = () => {
+  nguonTL = !$('#man-tl').classList.contains('an');
+  if (b.dataset.layAnh === 'chup' && Camera.hoTro()) { Camera.mo(); return; }
   const o = b.dataset.layAnh === 'chup' ? $('#o-chup') : $('#o-chon');
   o.value = ''; o.click();
 }));
@@ -625,6 +924,7 @@ $('#tl-xoa').onclick = async () => {
 
 /* ---------------- Khởi động ---------------- */
 Cat.ganSuKien();
+Camera.ganSuKien();
 veDanhSach();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

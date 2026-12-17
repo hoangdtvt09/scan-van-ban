@@ -1,6 +1,6 @@
 /* Service Worker: lưu toàn bộ app vào bộ nhớ đệm để chạy offline.
  * Khi sửa file, tăng PHIEN_BAN để iPhone tải bản mới. */
-const PHIEN_BAN = 'scan-vb-v1';
+const PHIEN_BAN = 'scan-vb-v3';
 const TEP = [
   './', 'index.html', 'app.js', 'style.css', 'manifest.json',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

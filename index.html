@@ -32,6 +32,28 @@
   </footer>
 </section>
 
+<!-- Màn hình camera: khung xanh bám mép giấy theo thời gian thực -->
+<section id="man-camera" class="man an">
+  <div class="vung-camera">
+    <video id="cam-video" playsinline muted autoplay></video>
+    <canvas id="cam-phu"></canvas>
+    <div id="cam-goi-y" class="cam-goi-y">Đang mở camera…</div>
+    <div id="cam-nhay" class="cam-nhay an"></div>
+  </div>
+  <div class="cam-thanh">
+    <div class="cam-hang">
+      <button class="nut nho" id="cam-dong">✕ Đóng</button>
+      <label class="cam-tu"><input type="checkbox" id="cam-tu-chup" checked> Tự chụp</label>
+      <button class="nut nho" id="cam-app">📸 App Camera</button>
+    </div>
+    <div class="cam-hang">
+      <span class="cam-dem"></span>
+      <button id="cam-chup" class="nut-chup" aria-label="Chụp"></button>
+      <button class="nut nho chinh" id="cam-xong" disabled>Xong (0)</button>
+    </div>
+  </div>
+</section>
+
 <!-- Màn hình 2: cắt viền, nắn phẳng, chọn bộ lọc -->
 <section id="man-cat" class="man an">
   <header class="thanh">
